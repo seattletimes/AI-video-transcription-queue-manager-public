@@ -1,0 +1,250 @@
+openapi: 3.0.0
+info:
+  title: AI Video Transcription Queue Manager
+  description: |
+    Simplified service that enqueues transcription jobs to Azure Storage Queue
+    and provides endpoints to retrieve completed transcriptions.
+  version: 1.0.0
+  contact:
+    name: API Support
+
+servers:
+  - url: https://ai-video-transcriber-queue-manager.azurewebsites.net
+    description: Production server
+
+paths:
+  /:
+    get:
+      summary: Root endpoint
+      description: Returns a simple message indicating the API is running
+      operationId: root
+      tags:
+        - General
+      responses:
+        '200':
+          description: API is running
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: AI Video Transcription Queue Manager API running
+              example:
+                message: AI Video Transcription Queue Manager API running
+
+  /health:
+    get:
+      summary: Health check endpoint
+      description: Health check endpoint for container health checks
+      operationId: health
+      tags:
+        - General
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: healthy
+                  service:
+                    type: string
+                    example: ai-video-transcription-queue-manager
+              example:
+                status: healthy
+                service: ai-video-transcription-queue-manager
+
+  /transcribe_url:
+    post:
+      summary: Enqueue transcription job
+      description: |
+        Enqueue a transcription job to Azure Storage Queue.
+        
+        Generates a unique job_id and blob_file_name, constructs the transcription_url,
+        and enqueues the job message to the queue.
+      operationId: transcribe_url
+      tags:
+        - Transcription
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TranscribeUrlRequest'
+            examples:
+              basic:
+                summary: Basic transcription request
+                value:
+                  url: https://example.com/video.mp4
+                  language: en-US
+              custom_language:
+                summary: Custom language
+                value:
+                  url: https://example.com/video.mp4
+                  language: es-ES
+      responses:
+        '200':
+          description: Transcription job enqueued successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TranscribeUrlResponse'
+              example:
+                ok: true
+                message: Transcription job enqueued successfully
+                job_id: job_123456
+                transcription_url: https://aitranscriberstorage.blob.core.windows.net/ai-transcriber-files/transcriptions/transcription_123456.json
+        '500':
+          description: Failed to enqueue job
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: Failed to enqueue job: Connection error
+
+  /get_transcription_text:
+    post:
+      summary: Get transcription text
+      description: |
+        Retrieve transcription text from the completed transcription JSON.
+        
+        Fetches the JSON from the transcription_url and extracts the 'transcription' field.
+        Returns transcription_status as 'completed' if the URL works and has text,
+        'pending' if the transcription is not ready yet.
+      operationId: get_transcription_text
+      tags:
+        - Transcription
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GetTranscriptionRequest'
+            examples:
+              basic:
+                summary: Get transcription
+                value:
+                  transcription_url: https://aitranscriberstorage.blob.core.windows.net/ai-transcriber-files/transcriptions/transcription_123456.json
+      responses:
+        '200':
+          description: Transcription status and text
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetTranscriptionResponse'
+              examples:
+                completed:
+                  summary: Transcription completed
+                  value:
+                    ok: true
+                    transcription_status: completed
+                    transcription_text: "This is the transcribed text from the video."
+                pending:
+                  summary: Transcription pending
+                  value:
+                    ok: true
+                    transcription_status: pending
+                    transcription_text: null
+
+components:
+  schemas:
+    TranscribeUrlRequest:
+      type: object
+      required:
+        - url
+      properties:
+        url:
+          type: string
+          format: uri
+          description: URL of the video to transcribe
+          example: https://example.com/video.mp4
+        language:
+          type: string
+          description: Language code for transcription (default: en-US)
+          default: en-US
+          example: en-US
+
+    GetTranscriptionRequest:
+      type: object
+      required:
+        - transcription_url
+      properties:
+        transcription_url:
+          type: string
+          format: uri
+          description: URL to the transcription JSON file
+          example: https://aitranscriberstorage.blob.core.windows.net/ai-transcriber-files/transcriptions/transcription_123456.json
+
+    TranscribeUrlResponse:
+      type: object
+      required:
+        - ok
+        - message
+        - job_id
+        - transcription_url
+      properties:
+        ok:
+          type: boolean
+          description: Indicates if the operation was successful
+          example: true
+        message:
+          type: string
+          description: Success message
+          example: Transcription job enqueued successfully
+        job_id:
+          type: string
+          description: Unique job identifier
+          pattern: '^job_\d{6}$'
+          example: job_123456
+        transcription_url:
+          type: string
+          format: uri
+          description: URL where the transcription will be available once completed
+          example: https://aitranscriberstorage.blob.core.windows.net/ai-transcriber-files/transcriptions/transcription_123456.json
+
+    GetTranscriptionResponse:
+      type: object
+      required:
+        - ok
+        - transcription_status
+        - transcription_text
+      properties:
+        ok:
+          type: boolean
+          description: Indicates if the operation was successful
+          example: true
+        transcription_status:
+          type: string
+          enum:
+            - completed
+            - pending
+          description: Status of the transcription
+          example: completed
+        transcription_text:
+          type: string
+          nullable: true
+          description: The transcribed text (null if pending)
+          example: "This is the transcribed text from the video."
+
+    ErrorResponse:
+      type: object
+      required:
+        - detail
+      properties:
+        detail:
+          type: string
+          description: Error message
+          example: Failed to enqueue job: Connection error
+
+tags:
+  - name: General
+    description: General endpoints
+  - name: Transcription
+    description: Transcription job management endpoints
+

@@ -1,0 +1,30 @@
+version: '3.8'
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ai-video-transcriber-queue-manager
+    ports:
+      - "8000:8000"
+    environment:
+      # Load from .env file (docker-compose will automatically use .env)
+      - HOST=0.0.0.0
+      - PORT=8000
+      - DEBUG=${DEBUG:-False}
+      - AzureWebJobsStorage=${AzureWebJobsStorage}
+      - AZURE_STORAGE_CONNECTION_STRING=${AZURE_STORAGE_CONNECTION_STRING}
+      - QUEUE_NAME=${QUEUE_NAME:-transcription-jobs}
+      - TRANSCRIPTION_BLOB_URL_PREFIX=${TRANSCRIPTION_BLOB_URL_PREFIX}
+    volumes:
+      # Mount .env file if needed (optional)
+      - ./.env:/app/.env:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 5s
+

@@ -1,0 +1,62 @@
+# Git
+.git
+.gitignore
+
+# Python
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.so
+*.egg
+*.egg-info
+dist
+build
+.venv
+venv
+env
+
+# IDE
+.vscode
+.idea
+*.swp
+*.swo
+*~
+
+# Testing
+.pytest_cache
+.coverage
+htmlcov
+*.log
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Documentation (optional - include if you want)
+# *.md
+# !README.md
+
+# Deployment scripts (not needed in container)
+new_deploy.sh
+deploy_zip.sh
+deploy_blob_storage.sh
+run_tests.sh
+install_ffmpeg.sh
+startup_with_static_ffmpeg.sh
+.build
+
+# Temporary files
+*.tmp
+*.temp
+downloaded_video
+converted_audio
+transcribed_text
+
+# Docker
+Dockerfile
+.dockerignore
+docker-compose.yml
+

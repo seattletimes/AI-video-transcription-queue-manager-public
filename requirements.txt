@@ -1,0 +1,8 @@
+fastapi>=0.104.0
+uvicorn
+requests
+python-multipart
+python-dotenv
+azure-storage-queue>=12.8.0
+azure-storage-blob>=12.19.0
+azure-identity>=1.15.0
