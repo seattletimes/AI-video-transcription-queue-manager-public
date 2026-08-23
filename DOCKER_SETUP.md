@@ -52,8 +52,8 @@ docker-compose logs -f
 # Health check
 curl http://localhost:8000/health
 
-# Test transcription (replace with your test URL)
-curl -X POST "http://localhost:8000/transcribe" \
+# Enqueue a transcription job (replace with your test URL)
+curl -X POST "http://localhost:8000/transcribe_url" \
   -H "Content-Type: application/json" \
   -d '{
     "url": "https://example.com/media/sample-video.mp4",
@@ -121,17 +121,12 @@ After deployment, configure environment variables in Azure Portal:
 1. Go to [Azure Portal](https://portal.azure.com)
 2. Navigate to: `ai-video-transcriber-queue-manager` > Configuration > Application settings
 3. Add the following variables:
-   - `OPENAI_API_KEY` - Your OpenAI API key
-   - `AZURE_STORAGE_ACCOUNT_NAME` - Your storage account name
-   - `AZURE_STORAGE_CONTAINER_NAME` - Container name (default: `ai-transcriber-files`)
+   - `AzureWebJobsStorage` - Connection string for the queue storage account (or `AZURE_STORAGE_CONNECTION_STRING`)
+   - `TRANSCRIPTION_BLOB_URL_PREFIX` - Prefix used to build/read `transcription_url`, e.g. `https://<storage-account>.blob.core.windows.net/ai-transcriber-files/transcriptions/`
+   - `QUEUE_NAME` - Queue name (default: `transcription-jobs`) - must match the [Processor](https://github.com/seattletimes/AI-video-transcription-processor-public)'s queue
    - `HOST=0.0.0.0`
    - `PORT=8000`
    - `DEBUG=False`
-   - `DOWNLOAD_TIMEOUT=1800`
-   - `TRANSCRIPTION_TIMEOUT=600`
-   - `CHUNK_DURATION_MINUTES=20`
-   - `AUDIO_SAMPLE_RATE=16000`
-   - `AUDIO_BITRATE=128k`
 
 ### 4. Verify Deployment
 

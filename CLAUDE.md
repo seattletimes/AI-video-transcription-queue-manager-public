@@ -4,12 +4,19 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this service actually is
 
-This is **not** a transcription engine — it's a thin queue-manager. All real transcription work (downloading media, chunking audio, calling Whisper/Azure Speech, writing results to Blob Storage) happens in a separate, external worker/Function that this repo does not contain. This app only:
+This is **not** a transcription engine — it's a thin queue-manager, and the client-facing half of a two-repo pipeline. All real transcription work (downloading media, chunking audio, calling Whisper, writing results to Blob Storage) happens in a separate repo, the **[AI Video Transcription Processor](https://github.com/seattletimes/AI-video-transcription-processor-public)** — an Azure Container App worker that polls the same queue this service writes to. This repo's app only:
 
 1. Accepts a video URL and enqueues a job message onto an Azure Storage Queue (`/transcribe_url`).
 2. Polls a known Blob Storage URL for the resulting transcription JSON and reports whether it's ready (`/get_transcription_text`).
 
 The entire app is a single file: [main.py](main.py). There is no database, no auth, no background worker in this repo.
+
+**Shared contract with the Processor repo** — changing any of these here requires a matching change there:
+- The queue itself (`QUEUE_NAME`, default `transcription-jobs`)
+- The queue message schema: `{job_id, url, language, blob_file_name}`, built in `transcribe_url()`
+- The blob path convention: results land at `transcriptions/{blob_file_name}` in the `ai-transcriber-files` container, which is exactly what `TRANSCRIPTION_BLOB_URL_PREFIX` + `blob_file_name` must resolve to for `get_transcription_text()` to find them
+
+Because these two repos are independently deployed, you can run and test this service's endpoints in isolation — `/transcribe_url` will happily enqueue a message with no consumer — but `/get_transcription_text` will report `"pending"` forever unless the Processor (or something else) is actually draining the queue and writing result blobs.
 
 **`transcribe_service/`** contains only a stale `__pycache__/` directory (compiled `.pyc` files for `audio_chunker`, `azure_blob_storage`, `azure_speech_diarizer`, `media_downloader`, `openai_transcriber` — no `.py` source is present, and it's untracked in git). This is a leftover from a prior architecture and is **not imported by `main.py`**. Don't assume this code path is live; if you need it, treat it as needing to be rewritten from scratch, not resurrected.
 
@@ -34,17 +41,12 @@ curl -X POST http://localhost:8000/transcribe_url \
   -H "Content-Type: application/json" \
   -d '{"url": "https://example.com/video.mp4", "language": "en-US"}'
 
-# Scripted test suite (calls the live/local API over HTTP; see run_tests.sh header for toggling
-# USE_LOCAL and individual TEST_N_* flags)
-./run_tests.sh
-./run_tests.sh http://localhost:8000   # override target URL
-
 # Azure deploy (one-time infra, then image push+deploy)
 ./new_deploy.sh       # creates resource group, storage account, app service plan, web app
 ./deploy_docker.sh    # builds image, pushes to ACR, deploys to the web app
 ```
 
-There is no Python unit test suite (pytest, etc.) — correctness is verified via `run_tests.sh` (black-box HTTP calls against a running instance) and the TestSprite-generated cases under `testsprite_tests/`.
+There is no automated test suite, linter, or formatter in this repo. `/get_transcription_text` will only ever return `"pending"` when exercised standalone — see [Contract with the Processor](README.md#contract-with-the-processor) for why.
 
 ## Architecture
 
@@ -53,13 +55,8 @@ There is no Python unit test suite (pytest, etc.) — correctness is verified vi
 - **`POST /get_transcription_text`**: does a plain `requests.get` against the caller-supplied `transcription_url` (no validation that it matches the expected prefix/pattern) and maps outcomes to `{ok, transcription_status, transcription_text}`. A 404 or any request/parsing error is treated as `"pending"` rather than surfaced as an error — callers are expected to poll.
 - Job state lives entirely externally: **in the queue message and in the blob the external worker writes**. This service has no persistence or memory of its own beyond the running process.
 - Config is env-var driven (see [env.example](env.example)): `QUEUE_NAME` (default `transcription-jobs`), `TRANSCRIPTION_BLOB_URL_PREFIX` (must end in `/`, no default — required for URL construction), `HOST`/`PORT`/`DEBUG` (used only by `start_server.py`, not by `main.py` directly).
-- [openapi.yaml](openapi.yaml) is the accurate, hand-maintained spec for the two real endpoints — prefer it over README.md when reconciling behavior (see below).
+- [openapi.yaml](openapi.yaml) is the hand-maintained spec for the two real endpoints, kept in sync with README.md (see below).
 
-## Known documentation drift
+## Documentation
 
-**README.md is stale and describes a different, older architecture** (direct OpenAI Whisper transcription with audio chunking, `OPENAI_API_KEY`, videos/audio/transcriptions stored directly by this service in Blob Storage, endpoint `POST /transcribe`). None of that matches the current code. The accurate docs are:
-- [openapi.yaml](openapi.yaml) — correct endpoint names/schemas (`/transcribe_url`, `/get_transcription_text`)
-- [env.example](env.example) — correct required env vars (Azure Storage connection string + queue, no OpenAI key)
-- [QUICK_START.md](QUICK_START.md), [DOCKER_SETUP.md](DOCKER_SETUP.md), [TEST_CASES.md](TEST_CASES.md), [testsprite_tests/PRD.md](testsprite_tests/PRD.md) — all consistent with the current queue-manager design
-
-When editing docs or behavior, treat README.md as needing a rewrite to match the queue-manager model, not as ground truth.
+README.md, [openapi.yaml](openapi.yaml), [env.example](env.example), [QUICK_START.md](QUICK_START.md), and [DOCKER_SETUP.md](DOCKER_SETUP.md) are all kept consistent with the current queue-manager design (README.md previously described an older, direct-transcription architecture that no longer matches the code — it was rewritten to fix that). If you change an endpoint, the message schema, or an env var in `main.py`, update all of these together, and check whether the change also needs to be reflected in the [Processor repo](https://github.com/seattletimes/AI-video-transcription-processor-public)'s docs since they describe the same contract from the other side.

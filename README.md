@@ -1,18 +1,49 @@
-# AI Transcription Service - FastAPI
+# AI Video Transcription Queue Manager
 
-A FastAPI application that transcribes audio/video files using OpenAI Whisper API with intelligent chunking for large files. Files are stored in Azure Blob Storage for persistence and re-processing.
+A lightweight FastAPI service that enqueues video transcription jobs onto an Azure Storage Queue and lets clients poll for the finished transcription text. It is the **client-facing half** of a two-repo pipeline: this service exposes the public HTTP API, while a separate worker does the actual downloading, audio extraction, and transcription.
 
-## Features
+**This service does no transcription itself.** It only writes job messages to a queue and reads result JSON files back from Blob Storage.
 
-- **URL Transcription**: Download and transcribe from video URLs
-- **Large File Support**: Automatic chunking for files > 25MB
-- **File Persistence**: Stores videos, audio, and transcriptions in Azure Blob Storage
-- **RESTful API**: Clean FastAPI endpoints with automatic documentation
+## Related Repository
+
+- **[AI Video Transcription Processor](https://github.com/seattletimes/AI-video-transcription-processor-public)** — the worker that does the real work. It polls the same Azure Storage Queue this service writes to, then:
+  - Downloads the video from the submitted URL
+  - Extracts audio with `ffmpeg` and chunks it if needed (files > 25MB, in 10-minute segments)
+  - Transcribes each chunk with the OpenAI Whisper API and concatenates the results
+  - Uploads the final transcription JSON to the same Blob Storage container this service reads from
+  - Runs as an Azure Container App and scales from 0 to 10 replicas via KEDA based on queue length
+
+Both repos must point at the **same Azure Storage Queue and Blob Storage container**, and agree on the same queue message schema, to interoperate. See [Contract with the Processor](#contract-with-the-processor) below.
+
+## Architecture
+
+```
+Client → THIS SERVICE (FastAPI) → Azure Storage Queue (transcription-jobs) → Processor (separate repo, ACA worker)
+                ↑                                                                        │
+                └──────────────────── Blob Storage (transcription JSON) ←────────────────┘
+```
+
+1. Client calls `POST /transcribe_url` on this service with a video URL.
+2. This service generates a `job_id` and `blob_file_name`, enqueues `{job_id, url, language, blob_file_name}` onto the `transcription-jobs` queue, and immediately returns a `transcription_url` — the future location of the result blob.
+3. The **Processor** (separate repo) picks the message off the queue, transcribes the video, and uploads the result JSON to that exact blob location.
+4. Client polls `POST /get_transcription_text` on this service with the `transcription_url`. This service fetches that blob over HTTP and reports `"pending"` (blob not there yet, or has no `transcription` field) or `"completed"` (with the text).
+
+This service has no knowledge of whether a job succeeded, failed, or is still processing beyond "is there a readable JSON at this URL yet" — all real job state lives in the queue and in the blob the Processor writes.
+
+## Contract with the Processor
+
+These two repos are independently deployable but share:
+
+- **The same Azure Storage Queue** (`QUEUE_NAME`, default `transcription-jobs`) — this service enqueues, the Processor dequeues.
+- **The same Blob Storage container** (`ai-transcriber-files`, under `transcriptions/`) — the Processor writes `transcriptions/{blob_file_name}`, this service reads it back via `TRANSCRIPTION_BLOB_URL_PREFIX` + `blob_file_name`.
+- **The queue message schema**: `{"job_id": "...", "url": "...", "language": "en-US", "blob_file_name": "transcription_XXXXXX.json"}`. Changing this schema requires a matching change in the Processor.
+
+If you're only running this service, you can exercise the API end-to-end without the Processor — `POST /transcribe_url` will succeed and enqueue a message — but `POST /get_transcription_text` will report `"pending"` forever unless something is actually draining the queue and writing the result blob.
 
 ## API Endpoints
 
-### 1. Transcribe from URL
-**POST** `/transcribe`
+### 1. Enqueue a transcription job
+**POST** `/transcribe_url`
 
 ```json
 {
@@ -21,43 +52,65 @@ A FastAPI application that transcribes audio/video files using OpenAI Whisper AP
 }
 ```
 
-### 2. Health Check
+Returns:
+```json
+{
+  "ok": true,
+  "message": "Transcription job enqueued successfully",
+  "job_id": "job_123456",
+  "transcription_url": "https://<storage-account>.blob.core.windows.net/ai-transcriber-files/transcriptions/transcription_123456.json"
+}
+```
+
+### 2. Poll for the transcription result
+**POST** `/get_transcription_text`
+
+```json
+{
+  "transcription_url": "https://<storage-account>.blob.core.windows.net/ai-transcriber-files/transcriptions/transcription_123456.json"
+}
+```
+
+Returns `"transcription_status": "pending"` (with `transcription_text: null`) until the Processor has written the result, then `"completed"` with the text.
+
+### 3. Health check
 **GET** `/health`
+
+### 4. Root
+**GET** `/`
+
+See [openapi.yaml](openapi.yaml) for the full request/response schemas.
 
 ## Environment Settings
 
 Create a `.env` file in the project root:
 
 ```bash
-# Copy the example file
 cp env.example .env
-
-# Edit the .env file with your settings
-nano .env
+# then edit .env with your settings
 ```
 
 **Required:**
 ```bash
-OPENAI_API_KEY=your-openai-api-key-here
-AZURE_STORAGE_ACCOUNT_NAME=your-storage-account-name
-AZURE_STORAGE_CONTAINER_NAME=ai-transcriber-files
+# Connection string for the queue storage account (either name works)
+AzureWebJobsStorage=DefaultEndpointsProtocol=https;AccountName=...;AccountKey=...;EndpointSuffix=core.windows.net
+# AZURE_STORAGE_CONNECTION_STRING=DefaultEndpointsProtocol=https;AccountName=...;AccountKey=...;EndpointSuffix=core.windows.net
+
+# Prefix used to build/read transcription_url — must point at the same container the Processor writes to
+TRANSCRIPTION_BLOB_URL_PREFIX=https://<storage-account>.blob.core.windows.net/ai-transcriber-files/transcriptions/
 ```
 
 **Optional:**
 ```bash
+QUEUE_NAME=transcription-jobs   # must match the Processor's QUEUE_NAME
 HOST=0.0.0.0
 PORT=8000
 DEBUG=True
-CHUNK_DURATION_MINUTES=20
-AUDIO_SAMPLE_RATE=16000
-AUDIO_BITRATE=128k
-DOWNLOAD_TIMEOUT=1800
-TRANSCRIPTION_TIMEOUT=600
 ```
 
-## Quick Start with Docker (Recommended)
+Note: this service never talks to OpenAI and doesn't need blob write credentials — it only does an HTTP `GET` on the `transcription_url` it already knows. Those credentials (`OPENAI_API_KEY`, blob account name/key) belong to the **Processor's** environment, not this one.
 
-The easiest way to run this service is using Docker, which includes all dependencies.
+## Quick Start with Docker (Recommended)
 
 ```bash
 # Build the Docker image
@@ -89,148 +142,19 @@ source .venv/bin/activate  # Windows: .venv\Scripts\activate
 # Install Python dependencies
 pip install -r requirements.txt
 
-# Create .env file with your OpenAI API key
+# Create .env file
 cp env.example .env
-# Edit .env file and add your OPENAI_API_KEY
+# Edit .env with your Azure Storage settings
 
 # Start the server
 python start_server.py
 ```
 
-## Azure Blob Storage Setup
+## Azure Deployment
 
-Before running the application, you need to set up Azure Blob Storage. This provides production-parity storage with persistent file storage that survives server restarts.
-
-### Prerequisites
-
-1. **Azure Account**: You need an active Azure subscription
-2. **Azure CLI**: Install and login to Azure
-3. **Storage Account**: Create an Azure Storage Account
-
-### Setup Steps
-
-#### 1. Install Azure CLI
+### 1. Create Azure Infrastructure (One-time)
 
 ```bash
-# macOS
-brew install azure-cli
-
-# Or download from: https://docs.microsoft.com/en-us/cli/azure/install-azure-cli
-```
-
-#### 2. Login to Azure
-
-```bash
-az login
-```
-
-#### 3. Deploy Azure Infrastructure
-
-Run the setup script to create all required Azure resources:
-
-```bash
-# Deploy Azure infrastructure (resource group, storage account, app service plan, web app)
-./new_deploy.sh
-```
-
-This script will create:
-- Resource group: `rg-ai-transcription-service`
-- Storage account: `aitranscriberstorage`
-- Storage container: `ai-transcriber-files`
-- App Service Plan: `asp-ai-transcriber`
-- Web App: `ai-video-transcriber-queue-manager`
-
-**Alternative: Manual Setup**
-If you prefer to create resources manually, you can use Azure CLI commands (see the script for details) or use the Azure Portal.
-
-#### 4. Authentication Options
-
-Azure provides several ways to authenticate locally:
-
-**Option A: Azure CLI Authentication (Recommended)**
-```bash
-# Login to Azure CLI
-az login
-
-# The DefaultAzureCredential will automatically use your CLI credentials
-```
-
-**Option B: Service Principal Authentication**
-```bash
-# Create a service principal
-az ad sp create-for-rbac --name "ai-transcriber-local" --role "Storage Blob Data Contributor" --scopes "/subscriptions/YOUR_SUBSCRIPTION_ID/resourceGroups/rg-ai-transcription-service"
-
-# Set environment variables
-export AZURE_CLIENT_ID="your-client-id"
-export AZURE_CLIENT_SECRET="your-client-secret"
-export AZURE_TENANT_ID="your-tenant-id"
-```
-
-**Option C: Connection String Authentication**
-```bash
-# Get connection string
-az storage account show-connection-string --name aitranscriberstorage --resource-group rg-ai-transcription-service
-
-# Set environment variable
-export AZURE_STORAGE_CONNECTION_STRING="your-connection-string"
-```
-
-### Troubleshooting
-
-**"Azure services not initialized"**
-- Check if `AZURE_STORAGE_ACCOUNT_NAME` is set
-- Verify you're logged in with `az login`
-- Check if the storage account exists
-
-**"Authentication failed"**
-- Try `az login` again
-- Check if your account has access to the storage account
-- Verify the storage account name is correct
-
-**"Container not found"**
-- The container should be created automatically
-- Check if you have permissions to create containers
-- Verify the container name is correct
-
-## File Storage Structure
-
-The application uses Azure Blob Storage for persistent file storage:
-
-```
-Azure Blob Storage Container: ai-transcriber-files
-├── videos/           # Original video files
-├── audio/           # Extracted audio files  
-└── transcriptions/  # JSON transcription results
-```
-
-### Benefits of Using Azure Blob Storage
-
-1. **Real Storage**: Files persist between server restarts
-2. **Production Testing**: Test the exact same setup as production
-3. **Scalability**: Built for cloud-scale applications
-4. **Integration**: Seamless Azure ecosystem integration
-5. **Reliability**: Enterprise-grade storage with redundancy
-
-### Cost Considerations
-
-- Azure Storage has a free tier (5GB)
-- Pay-per-use pricing for additional storage
-- Consider using Azure Storage Emulator for development (free)
-
-## Azure App Service Deployment (Docker)
-
-### Prerequisites
-
-1. **Docker**: Docker installed and running locally
-2. **Azure CLI**: Installed and logged in (`az login`)
-3. **Azure Infrastructure**: Resource group, Container Registry, App Service Plan, and Web App created
-
-### Deployment Steps
-
-#### 1. Create Azure Infrastructure (One-time)
-
-```bash
-# Create Resource Group, Storage Account, App Service Plan, and Web App
 ./new_deploy.sh
 ```
 
@@ -238,84 +162,55 @@ This creates:
 - Resource group: `rg-ai-transcription-service`
 - Storage account: `aitranscriberstorage`
 - Storage container: `ai-transcriber-files`
+- Storage queue: `transcription-jobs`
 - App Service Plan: `asp-ai-transcriber`
 - Web App: `ai-video-transcriber-queue-manager`
 
-#### 2. Deploy Docker Image
+### 2. Deploy the Docker Image
 
 ```bash
-# Build and deploy Docker image to Azure
 ./deploy_docker.sh
 ```
 
-This script will:
-- Build the Docker image locally
-- Create Azure Container Registry (if needed)
-- Push image to Azure Container Registry
-- Deploy to Azure Web App
-- Configure container settings
+Builds the image, pushes it to Azure Container Registry, and deploys it to the Web App using managed identity (no registry credentials needed on the app).
 
-#### 3. Configure Environment Variables
+### 3. Configure Environment Variables
 
-After deployment, configure environment variables in Azure Portal:
-
-1. Go to [Azure Portal](https://portal.azure.com)
-2. Navigate to: `ai-video-transcriber-queue-manager` > Configuration > Application settings
-3. Add the following application settings:
+After running either script, set these in the Web App's Configuration > Application settings (both scripts print the exact values to add):
 
 ```bash
-OPENAI_API_KEY=your-openai-api-key
-AZURE_STORAGE_ACCOUNT_NAME=aitranscriberstorage
-AZURE_STORAGE_CONTAINER_NAME=ai-transcriber-files
+AzureWebJobsStorage=<connection-string>
+QUEUE_NAME=transcription-jobs
+TRANSCRIPTION_BLOB_URL_PREFIX=https://<storage-account>.blob.core.windows.net/ai-transcriber-files/transcriptions/
 HOST=0.0.0.0
 PORT=8000
 DEBUG=False
-DOWNLOAD_TIMEOUT=1800
-TRANSCRIPTION_TIMEOUT=600
-CHUNK_DURATION_MINUTES=20
-AUDIO_SAMPLE_RATE=16000
-AUDIO_BITRATE=128k
 ```
 
-#### 4. Verify Deployment
+### 4. Verify Deployment
 
 ```bash
-# Get Web App URL
 WEBAPP_URL=$(az webapp show --name ai-video-transcriber-queue-manager --resource-group rg-ai-transcription-service --query defaultHostName -o tsv)
-
-# Test health endpoint
 curl https://$WEBAPP_URL/health
-
-# View logs
 az webapp log tail --name ai-video-transcriber-queue-manager --resource-group rg-ai-transcription-service
 ```
 
-For detailed Docker setup instructions, see [DOCKER_SETUP.md](DOCKER_SETUP.md).
+For detailed Docker setup instructions, see [DOCKER_SETUP.md](DOCKER_SETUP.md). For a step-by-step local Docker walkthrough, see [QUICK_START.md](QUICK_START.md).
 
-## Large File Support
-
-- **Files ≤ 25MB**: Direct OpenAI Whisper API
-- **Files > 25MB**: Automatic chunking (20-minute segments)
-- **Chunking**: Processes each chunk separately and stitches results
-- **Timestamps**: Each chunk includes start/end time information
-
-## Technical Features
-
-- **Azure App Service Optimized**: No system-level dependencies required
-- **SSL Certificate Support**: Handles corporate proxy environments (Zscaler, etc.)
-- **Memory Efficient**: Streaming audio processing for large files
-- **Reliable Deployment**: Automated Azure infrastructure setup
+Remember: this deployment only gets you the queue-writing/polling API. For jobs to actually complete, the [Processor](https://github.com/seattletimes/AI-video-transcription-processor-public) must be deployed separately and pointed at the same queue and storage account.
 
 ## Testing
 
 ```bash
-# Test URL transcription
-curl -X POST "http://localhost:8000/transcribe" \
+# Enqueue a job
+curl -X POST "http://localhost:8000/transcribe_url" \
   -H "Content-Type: application/json" \
-  -d '{
-    "url": "https://example.com/media/sample-video.mp4",
-    "language": "en-US"
-  }'
+  -d '{"url": "https://example.com/media/sample-video.mp4", "language": "en-US"}'
+
+# Poll for the result (use the transcription_url returned above)
+curl -X POST "http://localhost:8000/get_transcription_text" \
+  -H "Content-Type: application/json" \
+  -d '{"transcription_url": "https://<storage-account>.blob.core.windows.net/ai-transcriber-files/transcriptions/transcription_123456.json"}'
 ```
 
 ## API Documentation
@@ -323,3 +218,8 @@ curl -X POST "http://localhost:8000/transcribe" \
 Once running, visit:
 - **Swagger UI**: http://localhost:8000/docs
 - **ReDoc**: http://localhost:8000/redoc
+- **OpenAPI spec**: [openapi.yaml](openapi.yaml)
+
+## License
+
+MIT License — see [LICENSE](LICENSE) for details.
