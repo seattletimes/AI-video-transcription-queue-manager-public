@@ -6,9 +6,9 @@
 set -e  # Exit on any error
 
 # Configuration Variables
-RESOURCE_GROUP="rg-ai-transcription-service"
-APP_NAME="ai-video-transcriber-queue-manager"
-ACR_NAME="aitranscriberacr"  # Azure Container Registry name (must be globally unique)
+RESOURCE_GROUP="rg-video-transcription"
+APP_NAME="video-transcription-queue-manager"
+ACR_NAME="yourregistryname"  # Azure Container Registry name (must be globally unique)
 IMAGE_NAME="${APP_NAME}:latest"
 LOCATION="westus"
 

@@ -16,7 +16,7 @@ ls -la .env
 ### Step 1: Build the Docker Image
 
 ```bash
-docker build -t ai-video-transcriber-queue-manager .
+docker build -t video-transcription-queue-manager .
 ```
 
 **Expected output:**
@@ -45,10 +45,10 @@ docker-compose up -d
 
 ```bash
 docker run -d \
-  --name ai-video-transcriber-queue-manager \
+  --name video-transcription-queue-manager \
   -p 8000:8000 \
   --env-file .env \
-  ai-video-transcriber-queue-manager
+  video-transcription-queue-manager
 ```
 
 ### Step 3: Check Container Status
@@ -58,7 +58,7 @@ docker run -d \
 docker ps
 
 # View logs (real-time)
-docker logs -f ai-video-transcriber-queue-manager
+docker logs -f video-transcription-queue-manager
 
 # Or with docker-compose
 docker-compose logs -f
@@ -104,10 +104,10 @@ curl -X POST "http://localhost:8000/transcribe_url" \
 
 ```bash
 # Stop container
-docker stop ai-video-transcriber-queue-manager
+docker stop video-transcription-queue-manager
 
 # Remove container
-docker rm ai-video-transcriber-queue-manager
+docker rm video-transcription-queue-manager
 
 # Or with docker-compose
 docker-compose down
@@ -136,7 +136,7 @@ sudo systemctl start docker
 **Solution:**
 ```bash
 # Change port in docker-compose.yml or use different port
-docker run -d -p 8001:8000 --env-file .env ai-video-transcriber-queue-manager
+docker run -d -p 8001:8000 --env-file .env video-transcription-queue-manager
 ```
 
 ### Issue: Container exits immediately
@@ -144,13 +144,13 @@ docker run -d -p 8001:8000 --env-file .env ai-video-transcriber-queue-manager
 **Solution:**
 ```bash
 # Check logs for errors (real-time)
-docker logs -f ai-video-transcriber-queue-manager
+docker logs -f video-transcription-queue-manager
 
 # Or view last 100 lines without following
-docker logs --tail 100 ai-video-transcriber-queue-manager
+docker logs --tail 100 video-transcription-queue-manager
 
 # Run container interactively to see errors
-docker run -it --env-file .env ai-video-transcriber-queue-manager
+docker run -it --env-file .env video-transcription-queue-manager
 ```
 
 ## Next Steps

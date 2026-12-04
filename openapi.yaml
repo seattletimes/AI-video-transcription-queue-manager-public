@@ -9,7 +9,7 @@ info:
     name: API Support
 
 servers:
-  - url: https://ai-video-transcriber-queue-manager.azurewebsites.net
+  - url: https://your-app-name.azurewebsites.net
     description: Production server
 
 paths:
@@ -98,7 +98,7 @@ paths:
                 ok: true
                 message: Transcription job enqueued successfully
                 job_id: job_123456
-                transcription_url: https://aitranscriberstorage.blob.core.windows.net/ai-transcriber-files/transcriptions/transcription_123456.json
+                transcription_url: https://yourstorageaccount.blob.core.windows.net/ai-transcriber-files/transcriptions/transcription_123456.json
         '500':
           description: Failed to enqueue job
           content:
@@ -130,7 +130,7 @@ paths:
               basic:
                 summary: Get transcription
                 value:
-                  transcription_url: https://aitranscriberstorage.blob.core.windows.net/ai-transcriber-files/transcriptions/transcription_123456.json
+                  transcription_url: https://yourstorageaccount.blob.core.windows.net/ai-transcriber-files/transcriptions/transcription_123456.json
       responses:
         '200':
           description: Transcription status and text
@@ -179,7 +179,7 @@ components:
           type: string
           format: uri
           description: URL to the transcription JSON file
-          example: https://aitranscriberstorage.blob.core.windows.net/ai-transcriber-files/transcriptions/transcription_123456.json
+          example: https://yourstorageaccount.blob.core.windows.net/ai-transcriber-files/transcriptions/transcription_123456.json
 
     TranscribeUrlResponse:
       type: object
@@ -206,7 +206,7 @@ components:
           type: string
           format: uri
           description: URL where the transcription will be available once completed
-          example: https://aitranscriberstorage.blob.core.windows.net/ai-transcriber-files/transcriptions/transcription_123456.json
+          example: https://yourstorageaccount.blob.core.windows.net/ai-transcriber-files/transcriptions/transcription_123456.json
 
     GetTranscriptionResponse:
       type: object

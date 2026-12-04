@@ -6,10 +6,10 @@
 set -e  # Exit on any error
 
 # Configuration Variables
-RESOURCE_GROUP="rg-ai-transcription-service"
-STORAGE_ACCOUNT="aitranscriberstorage"
-APP_SERVICE_PLAN="asp-ai-transcriber"
-APP_NAME="ai-video-transcriber-queue-manager"
+RESOURCE_GROUP="rg-video-transcription"
+STORAGE_ACCOUNT="yourstorageaccount"
+APP_SERVICE_PLAN="asp-video-transcription"
+APP_NAME="video-transcription-queue-manager"
 CONTAINER_NAME="ai-transcriber-files"
 LOCATION="westus"
 
