@@ -114,17 +114,17 @@ Note: this service never talks to OpenAI and doesn't need blob write credentials
 
 ```bash
 # Build the Docker image
-docker build -t ai-video-transcriber-queue-manager .
+docker build -t video-transcription-queue-manager .
 
 # Run with docker-compose (recommended)
 docker-compose up -d
 
 # Or run directly with docker
 docker run -d \
-  --name ai-video-transcriber-queue-manager \
+  --name video-transcription-queue-manager \
   -p 8000:8000 \
   --env-file .env \
-  ai-video-transcriber-queue-manager
+  video-transcription-queue-manager
 
 # Test the API
 curl http://localhost:8000/health
@@ -159,12 +159,12 @@ python start_server.py
 ```
 
 This creates:
-- Resource group: `rg-ai-transcription-service`
-- Storage account: `aitranscriberstorage`
+- Resource group: `rg-video-transcription`
+- Storage account: `yourstorageaccount`
 - Storage container: `ai-transcriber-files`
 - Storage queue: `transcription-jobs`
-- App Service Plan: `asp-ai-transcriber`
-- Web App: `ai-video-transcriber-queue-manager`
+- App Service Plan: `asp-video-transcription`
+- Web App: `video-transcription-queue-manager`
 
 ### 2. Deploy the Docker Image
 
@@ -190,9 +190,9 @@ DEBUG=False
 ### 4. Verify Deployment
 
 ```bash
-WEBAPP_URL=$(az webapp show --name ai-video-transcriber-queue-manager --resource-group rg-ai-transcription-service --query defaultHostName -o tsv)
+WEBAPP_URL=$(az webapp show --name video-transcription-queue-manager --resource-group rg-video-transcription --query defaultHostName -o tsv)
 curl https://$WEBAPP_URL/health
-az webapp log tail --name ai-video-transcriber-queue-manager --resource-group rg-ai-transcription-service
+az webapp log tail --name video-transcription-queue-manager --resource-group rg-video-transcription
 ```
 
 For detailed Docker setup instructions, see [DOCKER_SETUP.md](DOCKER_SETUP.md). For a step-by-step local Docker walkthrough, see [QUICK_START.md](QUICK_START.md).

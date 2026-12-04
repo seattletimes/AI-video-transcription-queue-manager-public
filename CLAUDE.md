@@ -30,10 +30,10 @@ pip install -r requirements.txt
 python start_server.py
 
 # Run via Docker
-docker build -t ai-video-transcriber-queue-manager .
+docker build -t video-transcription-queue-manager .
 docker-compose up -d
 # or
-docker run -d --name ai-video-transcriber-queue-manager -p 8000:8000 --env-file .env ai-video-transcriber-queue-manager
+docker run -d --name video-transcription-queue-manager -p 8000:8000 --env-file .env video-transcription-queue-manager
 
 # Manual smoke test
 curl http://localhost:8000/health

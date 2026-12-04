@@ -14,17 +14,17 @@ This guide explains how to build, test, and deploy the AI Video Transcription Se
 ### 1. Build the Docker Image
 
 ```bash
-docker build -t ai-video-transcriber-queue-manager .
+docker build -t video-transcription-queue-manager .
 ```
 
 ### 2. Test Locally with Docker Run
 
 ```bash
 docker run -d \
-  --name ai-video-transcriber-queue-manager \
+  --name video-transcription-queue-manager \
   -p 8000:8000 \
   --env-file .env \
-  ai-video-transcriber-queue-manager
+  video-transcription-queue-manager
 ```
 
 Or use the provided docker-compose file:
@@ -40,7 +40,7 @@ docker-compose up -d
 docker ps
 
 # View logs (real-time)
-docker logs -f ai-video-transcriber-queue-manager
+docker logs -f video-transcription-queue-manager
 
 # Or with docker-compose
 docker-compose logs -f
@@ -65,8 +65,8 @@ curl -X POST "http://localhost:8000/transcribe_url" \
 
 ```bash
 # Stop container
-docker stop ai-video-transcriber-queue-manager
-docker rm ai-video-transcriber-queue-manager
+docker stop video-transcription-queue-manager
+docker rm video-transcription-queue-manager
 
 # Or with docker-compose
 docker-compose down
@@ -94,11 +94,11 @@ docker-compose down
 ```
 
 This script will create:
-- Resource Group: `rg-ai-transcription-service`
-- Storage Account: `aitranscriberstorage`
+- Resource Group: `rg-video-transcription`
+- Storage Account: `yourstorageaccount`
 - Storage Container: `ai-transcriber-files`
-- App Service Plan: `asp-ai-transcriber`
-- Web App: `ai-video-transcriber-queue-manager`
+- App Service Plan: `asp-video-transcription`
+- Web App: `video-transcription-queue-manager`
 
 ### 2. Deploy Docker Image
 
@@ -119,7 +119,7 @@ This script will:
 After deployment, configure environment variables in Azure Portal:
 
 1. Go to [Azure Portal](https://portal.azure.com)
-2. Navigate to: `ai-video-transcriber-queue-manager` > Configuration > Application settings
+2. Navigate to: `video-transcription-queue-manager` > Configuration > Application settings
 3. Add the following variables:
    - `AzureWebJobsStorage` - Connection string for the queue storage account (or `AZURE_STORAGE_CONNECTION_STRING`)
    - `TRANSCRIPTION_BLOB_URL_PREFIX` - Prefix used to build/read `transcription_url`, e.g. `https://<storage-account>.blob.core.windows.net/ai-transcriber-files/transcriptions/`
@@ -132,13 +132,13 @@ After deployment, configure environment variables in Azure Portal:
 
 ```bash
 # Get Web App URL
-WEBAPP_URL=$(az webapp show --name ai-video-transcriber-queue-manager --resource-group rg-ai-transcription-service --query defaultHostName -o tsv)
+WEBAPP_URL=$(az webapp show --name video-transcription-queue-manager --resource-group rg-video-transcription --query defaultHostName -o tsv)
 
 # Test health endpoint
 curl https://$WEBAPP_URL/health
 
 # View logs
-az webapp log tail --name ai-video-transcriber-queue-manager --resource-group rg-ai-transcription-service
+az webapp log tail --name video-transcription-queue-manager --resource-group rg-video-transcription
 ```
 
 ## Troubleshooting
@@ -147,10 +147,10 @@ az webapp log tail --name ai-video-transcriber-queue-manager --resource-group rg
 
 ```bash
 # Check logs (real-time)
-docker logs -f ai-video-transcriber-queue-manager
+docker logs -f video-transcription-queue-manager
 
 # Or view last 100 lines without following
-docker logs --tail 100 ai-video-transcriber-queue-manager
+docker logs --tail 100 video-transcription-queue-manager
 ```
 
 ### Environment Variables Not Loading
@@ -162,7 +162,7 @@ docker logs --tail 100 ai-video-transcriber-queue-manager
 ## Development Workflow
 
 1. **Make code changes**
-2. **Rebuild image**: `docker build -t ai-video-transcriber-queue-manager .`
+2. **Rebuild image**: `docker build -t video-transcription-queue-manager .`
 3. **Test locally**: `docker-compose up`
 4. **Deploy to Azure**: `./deploy_docker.sh`
 
@@ -178,7 +178,7 @@ The current Dockerfile uses multi-stage caching for faster rebuilds. To further 
 
 ```bash
 # Remove local images
-docker rmi ai-video-transcriber-queue-manager
+docker rmi video-transcription-queue-manager
 
 # Remove unused Docker resources
 docker system prune -a
